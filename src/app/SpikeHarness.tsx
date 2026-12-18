@@ -131,6 +131,7 @@ function S1Sqlite() {
       add(n === big.length, `Payload besar tersimpan (length=${n})`);
 
       // transaksi rollback
+      try { await db.execute('ROLLBACK;'); } catch { /* bersihkan transaksi menggantung jika ada */ }
       try {
         await db.execute('BEGIN TRANSACTION;');
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1]);
@@ -145,6 +146,7 @@ function S1Sqlite() {
 
       // jumlah baris besar
       const N = 2000;
+      try { await db.execute('ROLLBACK;'); } catch { /* bersihkan transaksi menggantung jika ada */ }
       await db.execute('BEGIN TRANSACTION;');
       for (let i = 0; i < N; i++) {
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i]);
