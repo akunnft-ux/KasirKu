@@ -130,28 +130,41 @@ function S1Sqlite() {
       const n = (r3.values?.[0] as { n: number } | undefined)?.n ?? 0;
       add(n === big.length, `Payload besar tersimpan (length=${n})`);
 
+      const safeRollback = async () => {
+        try {
+          const active = await db.isTransactionActive();
+          if (active.result) {
+            await db.rollbackTransaction();
+            return;
+          }
+        } catch {
+          /* fallback ke SQL */
+        }
+        try { await db.execute('ROLLBACK;'); } catch { /* tidak ada transaksi aktif */ }
+      };
+
       // transaksi rollback
-      try { await db.execute('ROLLBACK;'); } catch { /* bersihkan transaksi menggantung jika ada */ }
+      await safeRollback();
       try {
-        await db.execute('BEGIN TRANSACTION;');
+        await db.beginTransaction();
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1]);
         await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1]); // FK fail
-        await db.execute('COMMIT;');
+        await db.commitTransaction();
         add(false, 'Rollback seharusnya terjadi tapi COMMIT lolos');
       } catch {
-        try { await db.execute('ROLLBACK;'); } catch { /* ignore */ }
+        await safeRollback();
         const r4 = await db.query("SELECT * FROM items WHERE id='i2'");
         add((r4.values?.length ?? 0) === 0, `Rollback OK (i2 tidak ada, rows=${r4.values?.length ?? 0})`);
       }
 
       // jumlah baris besar
       const N = 2000;
-      try { await db.execute('ROLLBACK;'); } catch { /* bersihkan transaksi menggantung jika ada */ }
-      await db.execute('BEGIN TRANSACTION;');
+      await safeRollback();
+      await db.beginTransaction();
       for (let i = 0; i < N; i++) {
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i]);
       }
-      await db.execute('COMMIT;');
+      await db.commitTransaction();
       const r5 = await db.query("SELECT COUNT(*) as c FROM items WHERE id LIKE 'bulk-%'");
       const c = Number((r5.values?.[0] as { c: number } | undefined)?.c ?? 0);
       add(c === N, `Insert ${N} baris OK (count=${c})`);

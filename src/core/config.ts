@@ -1,6 +1,6 @@
 export const APP_NAME = 'KasirKu';
 export const APP_ID = 'id.kasirku.pos';
-export const APP_VERSION = '0.1.2';
+export const APP_VERSION = '0.1.3';
 export const SCHEMA_VERSION = 0; // M0: belum ada migrasi bisnis
 
 export const LIMITS = {
