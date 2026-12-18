@@ -131,36 +131,25 @@ function S1Sqlite() {
       add(n === big.length, `Payload besar tersimpan (length=${n})`);
 
       const safeRollback = async () => {
-        // coba API plugin dulu
+        // Pola resmi docs: pakai API transaksi plugin (jangan campur dengan SQL BEGIN/ROLLBACK mentah).
         try {
           const active = await db.isTransactionActive();
           if (active.result) {
-            try { await db.rollbackTransaction(); } catch { /* ignore */ }
+            await db.rollbackTransaction();
           }
-        } catch { /* ignore */ }
-        // paksa juga via SQL (beberapa kasus plugin state tidak sinkron)
-        try { await db.execute('ROLLBACK;'); } catch { /* ignore */ }
-        // cek ulang
-        try {
-          const active2 = await db.isTransactionActive();
-          if (active2.result) {
-            try { await db.rollbackTransaction(); } catch { /* ignore */ }
-            try { await db.execute('ROLLBACK;'); } catch { /* ignore */ }
-          }
-        } catch { /* ignore */ }
+        } catch {
+          /* tidak ada transaksi aktif / sudah bersih */
+        }
       };
 
-      // transaksi rollback
+      // transaksi rollback (pola resmi docs: beginTransaction + run/execute transaction=false)
       await safeRollback();
       try {
-        try {
-          await db.beginTransaction();
-        } catch {
-          await safeRollback();
-          await db.beginTransaction();
-        }
-        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1]);
-        await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1]); // FK fail
+        await db.beginTransaction();
+        const isActive = await db.isTransactionActive();
+        if (!isActive.result) throw new Error('Transaksi tidak aktif setelah beginTransaction');
+        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1], false);
+        await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1], false); // FK fail
         await db.commitTransaction();
         add(false, 'Rollback seharusnya terjadi tapi COMMIT lolos');
       } catch {
@@ -172,15 +161,9 @@ function S1Sqlite() {
       // jumlah baris besar
       const N = 2000;
       await safeRollback();
-      try {
-        await db.beginTransaction();
-      } catch {
-        // recovery sekali lagi jika masih ada transaksi menggantung
-        await safeRollback();
-        await db.beginTransaction();
-      }
+      await db.beginTransaction();
       for (let i = 0; i < N; i++) {
-        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i]);
+        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i], false);
       }
       await db.commitTransaction();
       const r5 = await db.query("SELECT COUNT(*) as c FROM items WHERE id LIKE 'bulk-%'");
