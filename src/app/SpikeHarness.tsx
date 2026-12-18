@@ -96,21 +96,23 @@ function S1Sqlite() {
       const fkOn = (fk.values?.[0] as Record<string, unknown> | undefined)?.foreign_keys === 1;
       add(fkOn, `PRAGMA foreign_keys = ${String((fk.values?.[0] as Record<string, unknown> | undefined)?.foreign_keys)}`);
 
-      // schema
+      // schema (reset bersih agar spike bisa dijalankan ulang)
       await db.execute(`
-        CREATE TABLE IF NOT EXISTS items (
+        DROP TABLE IF EXISTS movements;
+        DROP TABLE IF EXISTS items;
+        CREATE TABLE items (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
           payload TEXT,
           qty INTEGER NOT NULL DEFAULT 0
         );
-        CREATE TABLE IF NOT EXISTS movements (
+        CREATE TABLE movements (
           id TEXT PRIMARY KEY,
           item_id TEXT NOT NULL REFERENCES items(id),
           delta INTEGER NOT NULL
         );
       `);
-      add(true, 'Tabel dibuat');
+      add(true, 'Tabel dibuat (reset bersih)');
 
       // CRUD
       await db.run('INSERT INTO items (id,name,payload,qty) VALUES (?,?,?,?)', ['i1', 'Produk A', 'hello', 10]);
