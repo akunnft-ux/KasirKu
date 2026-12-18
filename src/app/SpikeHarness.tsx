@@ -131,22 +131,34 @@ function S1Sqlite() {
       add(n === big.length, `Payload besar tersimpan (length=${n})`);
 
       const safeRollback = async () => {
+        // coba API plugin dulu
         try {
           const active = await db.isTransactionActive();
           if (active.result) {
-            await db.rollbackTransaction();
-            return;
+            try { await db.rollbackTransaction(); } catch { /* ignore */ }
           }
-        } catch {
-          /* fallback ke SQL */
-        }
-        try { await db.execute('ROLLBACK;'); } catch { /* tidak ada transaksi aktif */ }
+        } catch { /* ignore */ }
+        // paksa juga via SQL (beberapa kasus plugin state tidak sinkron)
+        try { await db.execute('ROLLBACK;'); } catch { /* ignore */ }
+        // cek ulang
+        try {
+          const active2 = await db.isTransactionActive();
+          if (active2.result) {
+            try { await db.rollbackTransaction(); } catch { /* ignore */ }
+            try { await db.execute('ROLLBACK;'); } catch { /* ignore */ }
+          }
+        } catch { /* ignore */ }
       };
 
       // transaksi rollback
       await safeRollback();
       try {
-        await db.beginTransaction();
+        try {
+          await db.beginTransaction();
+        } catch {
+          await safeRollback();
+          await db.beginTransaction();
+        }
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1]);
         await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1]); // FK fail
         await db.commitTransaction();
@@ -160,7 +172,13 @@ function S1Sqlite() {
       // jumlah baris besar
       const N = 2000;
       await safeRollback();
-      await db.beginTransaction();
+      try {
+        await db.beginTransaction();
+      } catch {
+        // recovery sekali lagi jika masih ada transaksi menggantung
+        await safeRollback();
+        await db.beginTransaction();
+      }
       for (let i = 0; i < N; i++) {
         await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i]);
       }
