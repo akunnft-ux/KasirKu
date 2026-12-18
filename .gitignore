@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+dist-ssr/
+
+# Local
+*.local
+.DS_Store
+
+# Secrets / signing (WAJIB - PRD 5.3)
+*.jks
+*.keystore
+*.b64
+keystore.b64
+
+# Logs
+npm-debug.log*
+*.log
+
+# Editor
+.vscode/
+.idea/
+
+# Test
+coverage/
+
+# Capacitor local
+.capacitor/
