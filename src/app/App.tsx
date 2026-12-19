@@ -1,107 +1,81 @@
 import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { Route, Switch, useLocation, Link } from 'wouter-preact';
 import { APP_NAME, APP_VERSION } from '@/core/config';
-import { t } from '@/core/i18n/id';
 import { openDb } from '@/core/db';
+import { CashierPage } from '@/features/sales/CashierPage';
+import { ProductsPage } from '@/features/products/ProductsPage';
+import { HistoryPage } from '@/features/history/HistoryPage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 import { SpikeHarness } from './SpikeHarness';
 
-type ThemeMode = 'light' | 'dark';
-
-function getInitialTheme(): ThemeMode {
-  const saved = localStorage.getItem('kasirku.theme');
-  if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [now, setNow] = useState(() => new Date().toLocaleString('id-ID'));
-  const [dbStatus, setDbStatus] = useState<{ ok: boolean; msg: string }>({ ok: false, msg: 'membuka...' });
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('kasirku.theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date().toLocaleString('id-ID')), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const [dbReady, setDbReady] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
         await openDb();
-        setDbStatus({ ok: true, msg: 'terbuka + migrasi OK' });
+        setDbReady(true);
       } catch (e) {
-        const msg = e instanceof Error ? e.message : 'gagal membuka DB';
-        setDbStatus({ ok: false, msg });
+        setDbError(e instanceof Error ? e.message : 'Gagal membuka DB');
       }
     })();
   }, []);
 
+  if (dbError) {
+    return <Center><p className="text-danger font-medium">DB error: {dbError}</p></Center>;
+  }
+  if (!dbReady) {
+    return <Center><p className="text-text-muted">Membuka database...</p></Center>;
+  }
+
   return (
-    <main className="min-h-screen bg-bg text-text p-4 md:p-8">
-      <div className="mx-auto max-w-2xl space-y-4">
-        <header className="rounded-lg bg-surface shadow-1 border border-border p-5">
-          <p className="text-sm text-text-muted">{t('app.testPage')}</p>
-          <h1 className="text-2xl font-bold mt-1">{APP_NAME}</h1>
-          <p className="text-text-muted mt-1">
-            {t('app.version')}: <span className="font-semibold text-text">{APP_VERSION}</span>
-          </p>
-          <p className="text-sm text-text-muted mt-2">{now}</p>
-        </header>
-
-        <section className="rounded-lg bg-surface shadow-1 border border-border p-5 space-y-3">
-          <h2 className="text-base font-semibold">{t('app.status')}</h2>
-          <StatusRow label={t('app.webLoaded')} ok />
-          <StatusRow label={t('app.themeToken')} ok />
-          <StatusRow label="Capacitor shell" ok={isCapacitor()} note={isCapacitor() ? 'native' : 'browser dev'} />
-          <StatusRow label="Database (M1)" ok={dbStatus.ok} note={dbStatus.msg} />
-          <div className="pt-2">
-            <button
-              type="button"
-              className="min-h-[48px] px-4 rounded bg-primary text-on-primary font-medium hover:bg-primary-hover"
-              onClick={() => setTheme((v) => (v === 'dark' ? 'light' : 'dark'))}
-            >
-              {t('app.toggleTheme')} ({theme})
-            </button>
-          </div>
-        </section>
-
-        <section className="rounded-lg bg-surface shadow-1 border border-border p-5 space-y-3">
-          <h2 className="text-base font-semibold">{t('app.spikeTitle')}</h2>
-          <p className="text-sm text-text-muted">{t('app.spikeDesc')}</p>
-          <ul className="space-y-2 text-sm">
-            <li className="p-3 rounded bg-surface-2 border border-border"><b>S1</b> — SQLite native: CRUD, transaksi rollback, foreign_keys, base64 besar.</li>
-            <li className="p-3 rounded bg-surface-2 border border-border"><b>S2</b> — Backup ke Documents bertahan setelah uninstall; restore via file picker.</li>
-            <li className="p-3 rounded bg-surface-2 border border-border"><b>S3</b> — Kamera/galeri → crop 1:1 → WebP 360px.</li>
-            <li className="p-3 rounded bg-surface-2 border border-border"><b>S4</b> — ML Kit scan EAN-13 + deteksi keyboard-wedge.</li>
-          </ul>
-          <p className="text-xs text-text-muted">{t('app.spikeNote')}</p>
-        </section>
-
-        <SpikeHarness />
-
-        <footer className="text-xs text-text-muted text-center py-4">
-          {APP_NAME} • M0 scaffold • {t('app.offlineReady')}
-        </footer>
-      </div>
-    </main>
-  );
-}
-
-function StatusRow({ label, ok, note }: { label: string; ok: boolean; note?: string }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-2 border-b border-border last:border-b-0">
-      <span className="text-sm">{label}</span>
-      <span className={`text-sm font-medium ${ok ? 'text-success' : 'text-danger'}`}>
-        {ok ? 'OK' : 'GAGAL'}{note ? ` (${note})` : ''}
-      </span>
+    <div className="min-h-screen bg-bg text-text pb-20 md:pb-0 md:pl-20">
+      <header className="sticky top-0 z-10 bg-surface border-b border-border px-4 py-3 flex items-center justify-between">
+        <div>
+          <div className="font-bold text-lg">{APP_NAME}</div>
+          <div className="text-xs text-text-muted">v{APP_VERSION}</div>
+        </div>
+      </header>
+      <main className="p-4 max-w-6xl mx-auto">
+        <Switch>
+          <Route path="/" component={CashierPage} />
+          <Route path="/products" component={ProductsPage} />
+          <Route path="/history" component={HistoryPage} />
+          <Route path="/settings" component={SettingsPage} />
+          <Route path="/dev/spike"><SpikeHarness /></Route>
+          <Route><Center><p>Halaman tidak ditemukan</p></Center></Route>
+        </Switch>
+      </main>
+      <Nav />
     </div>
   );
 }
 
-function isCapacitor(): boolean {
-  const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
-  return typeof w.Capacitor?.isNativePlatform === 'function' && w.Capacitor.isNativePlatform();
+function Nav() {
+  const [loc] = useLocation();
+  const items = [
+    { href: '/', label: 'Kasir' },
+    { href: '/products', label: 'Produk' },
+    { href: '/history', label: 'Riwayat' },
+    { href: '/settings', label: 'Pengaturan' },
+  ];
+  return (
+    <nav className="fixed bottom-0 left-0 right-0 md:top-0 md:bottom-0 md:right-auto md:w-20 bg-surface border-t md:border-t-0 md:border-r border-border flex md:flex-col justify-around md:justify-start md:pt-20 z-20">
+      {items.map((it) => {
+        const active = loc === it.href;
+        return (
+          <Link key={it.href} href={it.href} className={`flex-1 md:flex-none py-3 md:py-4 text-center text-sm ${active ? 'text-primary font-semibold' : 'text-text-muted'}`}>
+            {it.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Center({ children }: { children: ComponentChildren }) {
+  return <div className="min-h-screen bg-bg text-text flex items-center justify-center p-6">{children}</div>;
 }

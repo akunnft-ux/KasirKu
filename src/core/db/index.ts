@@ -4,6 +4,7 @@ import { SqliteNativeDriver } from './sqlite-native';
 import { SqlJsDriver } from './sqljs-driver';
 import { migrate } from './migrator';
 import { migrations } from './migrations';
+import { ensureBootstrap } from '../bootstrap';
 
 export type { DbDriver, SqlExecutor, SqlValue } from './driver';
 export { migrate, migrateTo, getCurrentVersion, validateMigrations } from './migrator';
@@ -12,10 +13,16 @@ export { migrations } from './migrations';
 
 let driver: DbDriver | null = null;
 let opening: Promise<DbDriver> | null = null;
+let ownerId: string | null = null;
 
 export function getDb(): DbDriver {
   if (!driver) throw new Error('DB belum diinisialisasi. Panggil openDb() dulu.');
   return driver;
+}
+
+export function getOwnerId(): string {
+  if (!ownerId) throw new Error('Owner belum diinisialisasi');
+  return ownerId;
 }
 
 export async function openDb(): Promise<DbDriver> {
@@ -25,6 +32,8 @@ export async function openDb(): Promise<DbDriver> {
     const d: DbDriver = Capacitor.isNativePlatform() ? new SqliteNativeDriver('kasirku') : new SqlJsDriver();
     await d.open();
     await migrate(d, migrations);
+    const boot = await ensureBootstrap(d);
+    ownerId = boot.ownerId;
     driver = d;
     return d;
   })();

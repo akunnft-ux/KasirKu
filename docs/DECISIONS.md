@@ -45,3 +45,15 @@ Format: tanggal, keputusan, alasan, dampak.
 - **Lainnya:** event bus sederhana, errors, logger (console dibungkus), permissions/role matrix, `openDb()` dipanggil saat startup App.
 - **Catatan dev:** tambah shim tipe lokal `src/types/sql.js.d.ts` (tanpa dep baru) karena `@types/sql.js` tidak terpasang.
 - **Verifikasi:** `npm run lint && npm run typecheck && npm test` lulus (16 tests). `npm run build` lulus.
+
+## MVP shortcut (permintaan user: "langsung buat MVP")
+
+- **Keputusan:** atas permintaan pemilik, MVP dibuat langsung sebagai jalur vertikal (melewati pemisahan M2-M6 per sesi) tapi tetap mengikuti PRD (layering, money integer, ULID, transaksi DB, stock movement per perubahan stok, i18n/config/token, no secrets).
+- **Yang sudah ada (MVP minimal berjalan):**
+  - Bootstrap owner default + setting default (tanpa wizard/PIN penuh).
+  - Produk/kategori: list/cari, tambah/edit/hapus (soft delete), kategori tambah cepat.
+  - Kasir: grid produk, keranjang, bayar tunai (nominal cepat/uang pas), `completeSale` dalam 1 transaksi DB (idempotensi sale id, snapshot item, payment, mutasi stok `sale`).
+  - Riwayat: list/detail, void (alasan wajib di UI prompt) + mutasi `sale_void` dalam transaksi.
+  - Pengaturan minimal: nama toko/prefix struk, info versi/skema, link spike.
+- **Belum lengkap vs PRD (harus dilanjut):** wizard setup+PIN/lock penuh (M2/M8.1), AppShell/registry/katalog `/dev/ui` penuh (M2), foto produk UI+crop pipeline terintegrasi end-to-end, scan barcode kamera/wedge di kasir, draft keranjang persisten, receipt renderer/print/share, backup/restore UI+engine penuh, stock adjustment screen/perawatan data, aksesibilitas/performa/QA M7.
+- **Verifikasi:** `npm run lint && npm run typecheck && npm test` lulus (16 tests). `npm run build` lulus.
