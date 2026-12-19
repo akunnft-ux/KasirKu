@@ -26,3 +26,22 @@ Format: tanggal, keputusan, alasan, dampak.
 - **Akar masalah (evidence dari log + kode):** dua eksekusi S1 berjalan paralel (tap ganda / state React terlambat). Run B melakukan `closeConnection/deleteDatabase` pada nama DB yang sama (`spike_s1`) sehingga run A kehilangan koneksi.
 - **Fix (M0 harness):** guard sinkron `busy` ref + `disabled` pada tombol (S1-S4), reset guard di `finally`, penanda run-id di log S1, serta `db.close()`/`closeConnection` dipindah ke `finally`.
 - **Catatan untuk M1 (arsitektur, belum diimplementasi):** `DbDriver` harus memakai satu koneksi singleton per app + antrean serial (mutex/promise chain) untuk operasi tulis/transaksi; jangan buka/tutup koneksi per operasi. Tombol aksi kritis (mis. Bayar) wajib anti double-submit.
+
+## M0 Spike — Hasil (HP, v0.1.6)
+- **S1 SQLite native:** PASS (v0.1.6, run #3015) — DB buka, FK ON, CRUD, payload 50KB, rollback FK terbukti, insert 2000 baris, FK enforcement aktif.
+- **S2 Backup file (Documents):** PASS (dikonfirmasi user; tulis/list/pick OK, termasuk skenario reinstall).
+- **S3 Kamera/Galeri → WebP 360px:** PASS (dikonfirmasi user).
+- **S4 Scan barcode (ML Kit + wedge):** PASS (dikonfirmasi user).
+- **Gate M0:** spike lulus → lanjut M1.
+
+## M1 — Core (DbDriver, migrator, util, event bus, errors, logger, i18n, permissions)
+
+- **DbDriver:** interface `DbDriver/SqlExecutor` sesuai PRD 6.4. Implementasi:
+  - `SqliteNativeDriver` (Capacitor SQLite, plugin tx API + mutex antrean promise). Dipakai di APK/native.
+  - `SqlJsDriver` (sql.js) untuk browser dev/test. WASM di-resolve dari `node_modules` (cwd) di node/vitest; `/node_modules/...` di browser dev.
+- **Migrator:** tabel `schema_migrations`, validasi (urut, tanpa gap/ganda), tolak DB lebih baru dari app, `migrateTo(version)`, tiap migrasi dalam transaksi.
+- **Migrasi 001-init:** sesuai skema PRD 6.2 (settings, counters, users, categories, products, product_photos, stock_movements, sales, sale_items, payments + indeks).
+- **Util:** `money` (format/parse/rounding), `date` (epoch ms), `id` (ULID via `ulidx`), `barcode`, `image` (crop 1:1 + WebP 360px).
+- **Lainnya:** event bus sederhana, errors, logger (console dibungkus), permissions/role matrix, `openDb()` dipanggil saat startup App.
+- **Catatan dev:** tambah shim tipe lokal `src/types/sql.js.d.ts` (tanpa dep baru) karena `@types/sql.js` tidak terpasang.
+- **Verifikasi:** `npm run lint && npm run typecheck && npm test` lulus (16 tests). `npm run build` lulus.

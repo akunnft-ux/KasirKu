@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { APP_NAME, APP_VERSION } from '@/core/config';
 import { t } from '@/core/i18n/id';
+import { openDb } from '@/core/db';
 import { SpikeHarness } from './SpikeHarness';
 
 type ThemeMode = 'light' | 'dark';
@@ -14,6 +15,7 @@ function getInitialTheme(): ThemeMode {
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [now, setNow] = useState(() => new Date().toLocaleString('id-ID'));
+  const [dbStatus, setDbStatus] = useState<{ ok: boolean; msg: string }>({ ok: false, msg: 'membuka...' });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -23,6 +25,18 @@ export function App() {
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date().toLocaleString('id-ID')), 1000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        await openDb();
+        setDbStatus({ ok: true, msg: 'terbuka + migrasi OK' });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'gagal membuka DB';
+        setDbStatus({ ok: false, msg });
+      }
+    })();
   }, []);
 
   return (
@@ -42,6 +56,7 @@ export function App() {
           <StatusRow label={t('app.webLoaded')} ok />
           <StatusRow label={t('app.themeToken')} ok />
           <StatusRow label="Capacitor shell" ok={isCapacitor()} note={isCapacitor() ? 'native' : 'browser dev'} />
+          <StatusRow label="Database (M1)" ok={dbStatus.ok} note={dbStatus.msg} />
           <div className="pt-2">
             <button
               type="button"
