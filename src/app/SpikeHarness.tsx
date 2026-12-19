@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Capacitor } from '@capacitor/core';
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
+import type { SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -53,13 +54,14 @@ function LogBox({ logs }: { logs: Log[] }) {
   );
 }
 
-function Btn(props: { onClick: () => void; children: string; kind?: 'primary' | 'ghost' }) {
-  const cls =
+function Btn(props: { onClick: () => void; children: string; kind?: 'primary' | 'ghost'; disabled?: boolean }) {
+  const base =
     props.kind === 'ghost'
       ? 'min-h-[44px] px-3 rounded border border-border bg-surface text-text text-sm'
       : 'min-h-[44px] px-3 rounded bg-primary text-on-primary text-sm font-medium';
+  const cls = `${base}${props.disabled ? ' opacity-50 pointer-events-none' : ''}`;
   return (
-    <button type="button" className={cls} onClick={props.onClick}>
+    <button type="button" className={cls} onClick={props.onClick} disabled={props.disabled}>
       {props.children}
     </button>
   );
@@ -68,17 +70,22 @@ function Btn(props: { onClick: () => void; children: string; kind?: 'primary' | 
 function S1Sqlite() {
   const { logs, add, clear } = useLogs();
   const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
 
   const run = async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
     setRunning(true);
     clear();
+    const rid = Math.random().toString(16).slice(2, 6);
+    const log = (ok: boolean, msg: string) => add(ok, `[#${rid}] ${msg}`);
     const dbName = 'spike_s1';
     const isNative = Capacitor.isNativePlatform();
     let sqlite: SQLiteConnection | null = null;
+    let db: SQLiteDBConnection | null = null;
     try {
       if (!isNative) {
-        add(false, 'S1 ditujukan untuk APK/native. Di browser, lewati atau gunakan test M1 (sql.js).');
-        setRunning(false);
+        log(false, 'S1 ditujukan untuk APK/native. Di browser, lewati atau gunakan test M1 (sql.js).');
         return;
       }
       sqlite = new SQLiteConnection(CapacitorSQLite);
@@ -86,18 +93,19 @@ function S1Sqlite() {
       try { await sqlite.closeConnection(dbName, false); } catch { /* ignore */ }
       try { await CapacitorSQLite.deleteDatabase({ database: dbName }); } catch { /* ignore */ }
 
-      const db = await sqlite.createConnection(dbName, false, 'no-encryption', 1, false);
+      db = await sqlite.createConnection(dbName, false, 'no-encryption', 1, false);
       await db.open();
-      add(true, 'DB dibuka');
+      const d = db;
+      log(true, 'DB dibuka');
 
       // foreign_keys
-      await db.execute('PRAGMA foreign_keys = ON;');
-      const fk = await db.query('PRAGMA foreign_keys;');
+      await d.execute('PRAGMA foreign_keys = ON;');
+      const fk = await d.query('PRAGMA foreign_keys;');
       const fkOn = (fk.values?.[0] as Record<string, unknown> | undefined)?.foreign_keys === 1;
-      add(fkOn, `PRAGMA foreign_keys = ${String((fk.values?.[0] as Record<string, unknown> | undefined)?.foreign_keys)}`);
+      log(fkOn, `PRAGMA foreign_keys = ${String((fk.values?.[0] as Record<string, unknown> | undefined)?.foreign_keys)}`);
 
       // schema (reset bersih agar spike bisa dijalankan ulang)
-      await db.execute(`
+      await d.execute(`
         DROP TABLE IF EXISTS movements;
         DROP TABLE IF EXISTS items;
         CREATE TABLE items (
@@ -112,30 +120,30 @@ function S1Sqlite() {
           delta INTEGER NOT NULL
         );
       `);
-      add(true, 'Tabel dibuat (reset bersih)');
+      log(true, 'Tabel dibuat (reset bersih)');
 
       // CRUD
-      await db.run('INSERT INTO items (id,name,payload,qty) VALUES (?,?,?,?)', ['i1', 'Produk A', 'hello', 10]);
-      const r1 = await db.query('SELECT * FROM items WHERE id=?', ['i1']);
-      add((r1.values?.length ?? 0) === 1, `INSERT+SELECT ok (rows=${r1.values?.length ?? 0})`);
+      await d.run('INSERT INTO items (id,name,payload,qty) VALUES (?,?,?,?)', ['i1', 'Produk A', 'hello', 10]);
+      const r1 = await d.query('SELECT * FROM items WHERE id=?', ['i1']);
+      log((r1.values?.length ?? 0) === 1, `INSERT+SELECT ok (rows=${r1.values?.length ?? 0})`);
 
-      await db.run('UPDATE items SET qty=? WHERE id=?', [7, 'i1']);
-      const r2 = await db.query('SELECT qty FROM items WHERE id=?', ['i1']);
-      add((r2.values?.[0] as { qty: number } | undefined)?.qty === 7, `UPDATE ok (qty=${(r2.values?.[0] as { qty: number } | undefined)?.qty})`);
+      await d.run('UPDATE items SET qty=? WHERE id=?', [7, 'i1']);
+      const r2 = await d.query('SELECT qty FROM items WHERE id=?', ['i1']);
+      log((r2.values?.[0] as { qty: number } | undefined)?.qty === 7, `UPDATE ok (qty=${(r2.values?.[0] as { qty: number } | undefined)?.qty})`);
 
       // base64 besar ~50KB
       const big = 'A'.repeat(50 * 1024);
-      await db.run('UPDATE items SET payload=? WHERE id=?', [big, 'i1']);
-      const r3 = await db.query('SELECT length(payload) as n FROM items WHERE id=?', ['i1']);
+      await d.run('UPDATE items SET payload=? WHERE id=?', [big, 'i1']);
+      const r3 = await d.query('SELECT length(payload) as n FROM items WHERE id=?', ['i1']);
       const n = (r3.values?.[0] as { n: number } | undefined)?.n ?? 0;
-      add(n === big.length, `Payload besar tersimpan (length=${n})`);
+      log(n === big.length, `Payload besar tersimpan (length=${n})`);
 
       const safeRollback = async () => {
         // Pola resmi docs: pakai API transaksi plugin (jangan campur dengan SQL BEGIN/ROLLBACK mentah).
         try {
-          const active = await db.isTransactionActive();
+          const active = await d.isTransactionActive();
           if (active.result) {
-            await db.rollbackTransaction();
+            await d.rollbackTransaction();
           }
         } catch {
           /* tidak ada transaksi aktif / sudah bersih */
@@ -145,46 +153,47 @@ function S1Sqlite() {
       // transaksi rollback (pola resmi docs: beginTransaction + run/execute transaction=false)
       await safeRollback();
       try {
-        await db.beginTransaction();
-        const isActive = await db.isTransactionActive();
+        await d.beginTransaction();
+        const isActive = await d.isTransactionActive();
         if (!isActive.result) throw new Error('Transaksi tidak aktif setelah beginTransaction');
-        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1], false);
-        await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1], false); // FK fail
-        await db.commitTransaction();
-        add(false, 'Rollback seharusnya terjadi tapi COMMIT lolos');
+        await d.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', ['i2', 'Harus rollback', 1], false);
+        await d.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m1', 'TIDAK_ADA', -1], false); // FK fail
+        await d.commitTransaction();
+        log(false, 'Rollback seharusnya terjadi tapi COMMIT lolos');
       } catch {
         await safeRollback();
-        const r4 = await db.query("SELECT * FROM items WHERE id='i2'");
-        add((r4.values?.length ?? 0) === 0, `Rollback OK (i2 tidak ada, rows=${r4.values?.length ?? 0})`);
+        const r4 = await d.query("SELECT * FROM items WHERE id='i2'");
+        log((r4.values?.length ?? 0) === 0, `Rollback OK (i2 tidak ada, rows=${r4.values?.length ?? 0})`);
       }
 
       // jumlah baris besar
       const N = 2000;
       await safeRollback();
-      await db.beginTransaction();
+      await d.beginTransaction();
       for (let i = 0; i < N; i++) {
-        await db.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i], false);
+        await d.run('INSERT INTO items (id,name,qty) VALUES (?,?,?)', [`bulk-${i}`, `Produk ${i}`, i], false);
       }
-      await db.commitTransaction();
-      const r5 = await db.query("SELECT COUNT(*) as c FROM items WHERE id LIKE 'bulk-%'");
+      await d.commitTransaction();
+      const r5 = await d.query("SELECT COUNT(*) as c FROM items WHERE id LIKE 'bulk-%'");
       const c = Number((r5.values?.[0] as { c: number } | undefined)?.c ?? 0);
-      add(c === N, `Insert ${N} baris OK (count=${c})`);
+      log(c === N, `Insert ${N} baris OK (count=${c})`);
 
       // FK enforcement check
       let fkBlocked = false;
       try {
-        await db.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m-bad', 'NOPE', 1]);
+        await d.run('INSERT INTO movements (id,item_id,delta) VALUES (?,?,?)', ['m-bad', 'NOPE', 1]);
       } catch {
         fkBlocked = true;
       }
-      add(fkBlocked, 'Foreign key enforcement aktif (insert invalid ditolak)');
+      log(fkBlocked, 'Foreign key enforcement aktif (insert invalid ditolak)');
 
-      await db.close();
-      await sqlite.closeConnection(dbName, false);
-      add(true, 'S1 selesai');
+      log(true, 'S1 selesai');
     } catch (e) {
-      add(false, `Error: ${errMsg(e)}`);
+      add(false, `[#${rid}] Error: ${errMsg(e)}`);
     } finally {
+      try { await db?.close(); } catch { /* ignore */ }
+      if (sqlite) { try { await sqlite.closeConnection(dbName, false); } catch { /* ignore */ } }
+      runningRef.current = false;
       setRunning(false);
     }
   };
@@ -193,7 +202,7 @@ function S1Sqlite() {
     <div className="border border-border rounded p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">S1 — SQLite Native</h3>
-        <Btn onClick={() => void run()}>{running ? 'Running...' : 'Jalankan S1'}</Btn>
+        <Btn onClick={() => void run()} disabled={running}>{running ? 'Running...' : 'Jalankan S1'}</Btn>
       </div>
       <LogBox logs={logs} />
     </div>
@@ -209,8 +218,11 @@ function errMsg(e: unknown): string {
 function S2Backup() {
   const { logs, add, clear } = useLogs();
   const [running, setRunning] = useState(false);
+  const busy = useRef(false);
 
   const runWrite = async () => {
+    if (busy.current) return;
+    busy.current = true;
     setRunning(true);
     clear();
     try {
@@ -230,11 +242,14 @@ function S2Backup() {
       add(false, `Gagal tulis: ${errMsg(e)}`);
       add(false, 'Jika gagal: gunakan Share sheet / SAF sebagai fallback (PRD S2).');
     } finally {
+      busy.current = false;
       setRunning(false);
     }
   };
 
   const runList = async () => {
+    if (busy.current) return;
+    busy.current = true;
     setRunning(true);
     try {
       const res = await Filesystem.readdir({ path: 'KasirKu/Backup', directory: Directory.Documents });
@@ -246,11 +261,14 @@ function S2Backup() {
     } catch (e) {
       add(false, `Gagal list: ${errMsg(e)}`);
     } finally {
+      busy.current = false;
       setRunning(false);
     }
   };
 
   const runPick = async () => {
+    if (busy.current) return;
+    busy.current = true;
     setRunning(true);
     try {
       const result = await FilePicker.pickFiles({ limit: 1, readData: true });
@@ -270,6 +288,7 @@ function S2Backup() {
     } catch (e) {
       add(false, `Pick gagal/batal: ${errMsg(e)}`);
     } finally {
+      busy.current = false;
       setRunning(false);
     }
   };
@@ -279,9 +298,9 @@ function S2Backup() {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3 className="font-semibold">S2 — Backup File (Documents)</h3>
         <div className="flex gap-2 flex-wrap">
-          <Btn onClick={() => void runWrite()}>{running ? '...' : 'Tulis file'}</Btn>
-          <Btn onClick={() => void runList()} kind="ghost">List</Btn>
-          <Btn onClick={() => void runPick()} kind="ghost">Pick file</Btn>
+          <Btn onClick={() => void runWrite()} disabled={running}>{running ? '...' : 'Tulis file'}</Btn>
+          <Btn onClick={() => void runList()} kind="ghost" disabled={running}>List</Btn>
+          <Btn onClick={() => void runPick()} kind="ghost" disabled={running}>Pick file</Btn>
         </div>
       </div>
       <p className="text-xs text-text-muted">Uji manual: tulis file → uninstall → install ulang → Pick file (harus bisa baca).</p>
@@ -293,9 +312,12 @@ function S2Backup() {
 function S3Camera() {
   const { logs, add, clear } = useLogs();
   const [running, setRunning] = useState(false);
+  const busy = useRef(false);
   const [preview, setPreview] = useState<string | null>(null);
 
   const run = async (source: CameraSource) => {
+    if (busy.current) return;
+    busy.current = true;
     setRunning(true);
     clear();
     setPreview(null);
@@ -325,6 +347,7 @@ function S3Camera() {
         add(false, 'Jika izin kamera ditolak: cek pesan OS, buka pengaturan, atau coba galeri.');
       }
     } finally {
+      busy.current = false;
       setRunning(false);
     }
   };
@@ -334,8 +357,8 @@ function S3Camera() {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3 className="font-semibold">S3 — Kamera/Galeri → WebP 360px</h3>
         <div className="flex gap-2 flex-wrap">
-          <Btn onClick={() => void run(CameraSource.Camera)}>{running ? '...' : 'Kamera'}</Btn>
-          <Btn onClick={() => void run(CameraSource.Photos)} kind="ghost">Galeri</Btn>
+          <Btn onClick={() => void run(CameraSource.Camera)} disabled={running}>{running ? '...' : 'Kamera'}</Btn>
+          <Btn onClick={() => void run(CameraSource.Photos)} kind="ghost" disabled={running}>Galeri</Btn>
         </div>
       </div>
       {preview && <img src={preview} alt="preview" className="w-32 h-32 rounded border border-border object-cover" />}
@@ -384,6 +407,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 function S4Scan() {
   const { logs, add, clear } = useLogs();
   const [running, setRunning] = useState(false);
+  const busy = useRef(false);
   const [wedge, setWedge] = useState('');
   const buffer = useRef<{ chars: string; last: number }>({ chars: '', last: 0 });
 
@@ -415,6 +439,8 @@ function S4Scan() {
   }, []);
 
   const runScan = async () => {
+    if (busy.current) return;
+    busy.current = true;
     setRunning(true);
     clear();
     try {
@@ -468,6 +494,7 @@ function S4Scan() {
     } catch (e) {
       add(false, `Scan gagal/batal: ${errMsg(e)}`);
     } finally {
+      busy.current = false;
       setRunning(false);
     }
   };
@@ -476,7 +503,7 @@ function S4Scan() {
     <div className="border border-border rounded p-4 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3 className="font-semibold">S4 — Scan Barcode (ML Kit + Wedge)</h3>
-        <Btn onClick={() => void runScan()}>{running ? '...' : 'Scan kamera'}</Btn>
+        <Btn onClick={() => void runScan()} disabled={running}>{running ? '...' : 'Scan kamera'}</Btn>
       </div>
       <div className="text-sm">
         <span className="text-text-muted">Keyboard wedge terakhir: </span>
